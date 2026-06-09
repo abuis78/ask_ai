@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="Ask AI">
+  <rect x="6" y="10" width="52" height="36" rx="9" fill="#5b8def"/>
+  <path d="M22 46l-6 9v-9z" fill="#5b8def"/>
+  <path d="M32 19l4.2 9.3L46 32l-9.8 3.7L32 45l-4.2-9.3L18 32l9.8-3.7z" fill="#ffffff"/>
+  <circle cx="47" cy="20" r="3" fill="#ffffff"/>
+</svg>

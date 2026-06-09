@@ -1,0 +1,388 @@
+{
+  "appid": "dffb857e-7d44-4261-8b32-9ee77cdeefea",
+  "name": "Ask AI",
+  "description": "Provider-agnostic LLM connector: query OpenAI, Anthropic, Google Gemini, AWS Bedrock, a Custom LLM endpoint, LM Studio or Ollama from SOAR with a shared System Prompt and Iron Laws.",
+  "publisher": "Andreas Buis",
+  "package_name": "phantom_ask_ai",
+  "type": "information",
+  "license": "Copyright 2026 Andreas Buis",
+  "app_version": "1.0.0",
+  "utctime_updated": "2026-06-09T00:00:00.000000Z",
+  "product_vendor": "Multiple",
+  "product_name": "Ask AI",
+  "product_version_regex": ".*",
+  "min_phantom_version": "6.0.0",
+  "python_version": "3",
+  "main_module": "ask_ai_connector.py",
+  "logo": "ask_ai.svg",
+  "logo_dark": "ask_ai_dark.svg",
+  "fips_compliant": false,
+  "contributors": [
+    {"name": "Andreas Buis"},
+    {"name": "Created with Claude, model claude-opus-4-8"}
+  ],
+  "pip3_dependencies": {
+    "pypi": [
+      {"module": "boto3"}
+    ]
+  },
+  "configuration": {
+    "default_provider": {
+      "description": "Default AI provider used by 'test connectivity' and when an action omits the provider.",
+      "data_type": "string",
+      "value_list": ["openai", "anthropic", "google", "bedrock", "custom", "lmstudio", "ollama"],
+      "default": "openai",
+      "required": true,
+      "order": 0
+    },
+    "default_model": {
+      "description": "Default model name used when an action omits 'model_name' (e.g. gpt-4o, claude-sonnet-4-6, gemini-2.5-pro).",
+      "data_type": "string",
+      "required": false,
+      "order": 1
+    },
+    "system_prompt": {
+      "description": "Provider-agnostic system prompt applied to every 'ask ai' call. Injected into each provider's native system slot.",
+      "data_type": "string",
+      "required": false,
+      "order": 2
+    },
+    "iron_laws": {
+      "description": "Non-negotiable rules, one per line. Normalized into a numbered block and appended to the system prompt for every provider.",
+      "data_type": "string",
+      "required": false,
+      "order": 3
+    },
+    "default_max_tokens": {
+      "description": "Default maximum output tokens (required by Anthropic and Bedrock; default 1024).",
+      "data_type": "numeric",
+      "default": 1024,
+      "required": false,
+      "order": 4
+    },
+    "default_temperature": {
+      "description": "Default sampling temperature (0.0 - 2.0). Leave empty to use the provider default.",
+      "data_type": "numeric",
+      "required": false,
+      "order": 5
+    },
+    "verify_server_cert": {
+      "description": "Verify TLS certificate of the provider endpoint. Disable only for trusted self-signed local endpoints.",
+      "data_type": "boolean",
+      "default": true,
+      "required": false,
+      "order": 6
+    },
+    "openai_api_key": {
+      "description": "OpenAI API key (provider: openai).",
+      "data_type": "password",
+      "required": false,
+      "order": 7
+    },
+    "openai_base_url": {
+      "description": "OpenAI-compatible base URL (provider: openai). Override for Azure OpenAI or a proxy.",
+      "data_type": "string",
+      "default": "https://api.openai.com/v1",
+      "required": false,
+      "order": 8
+    },
+    "anthropic_api_key": {
+      "description": "Anthropic API key (provider: anthropic).",
+      "data_type": "password",
+      "required": false,
+      "order": 9
+    },
+    "anthropic_base_url": {
+      "description": "Anthropic base URL (provider: anthropic).",
+      "data_type": "string",
+      "default": "https://api.anthropic.com",
+      "required": false,
+      "order": 10
+    },
+    "anthropic_version": {
+      "description": "Anthropic API version header value (provider: anthropic).",
+      "data_type": "string",
+      "default": "2023-06-01",
+      "required": false,
+      "order": 11
+    },
+    "google_api_key": {
+      "description": "Google AI Studio (Gemini) API key (provider: google).",
+      "data_type": "password",
+      "required": false,
+      "order": 12
+    },
+    "google_base_url": {
+      "description": "Google Generative Language base URL (provider: google).",
+      "data_type": "string",
+      "default": "https://generativelanguage.googleapis.com",
+      "required": false,
+      "order": 13
+    },
+    "bedrock_region": {
+      "description": "AWS region for Bedrock (provider: bedrock), e.g. us-east-1, eu-central-1.",
+      "data_type": "string",
+      "default": "us-east-1",
+      "required": false,
+      "order": 14
+    },
+    "aws_access_key_id": {
+      "description": "AWS access key ID for Bedrock (provider: bedrock). Leave empty to use the host IAM role / default credential chain.",
+      "data_type": "password",
+      "required": false,
+      "order": 15
+    },
+    "aws_secret_access_key": {
+      "description": "AWS secret access key for Bedrock (provider: bedrock). Leave empty to use the host IAM role / default credential chain.",
+      "data_type": "password",
+      "required": false,
+      "order": 16
+    },
+    "custom_base_url": {
+      "description": "Base URL of a custom OpenAI-compatible endpoint (provider: custom), including the version path, e.g. https://llm.internal/v1.",
+      "data_type": "string",
+      "required": false,
+      "order": 17
+    },
+    "custom_api_key": {
+      "description": "API key / bearer token for the custom endpoint (provider: custom). Optional.",
+      "data_type": "password",
+      "required": false,
+      "order": 18
+    },
+    "lmstudio_base_url": {
+      "description": "LM Studio OpenAI-compatible base URL (provider: lmstudio).",
+      "data_type": "string",
+      "default": "http://localhost:1234/v1",
+      "required": false,
+      "order": 19
+    },
+    "lmstudio_api_key": {
+      "description": "Optional API key for LM Studio (provider: lmstudio). Usually not required.",
+      "data_type": "password",
+      "required": false,
+      "order": 20
+    },
+    "ollama_base_url": {
+      "description": "Ollama base URL (provider: ollama). The app uses the native /api endpoints.",
+      "data_type": "string",
+      "default": "http://localhost:11434",
+      "required": false,
+      "order": 21
+    }
+  },
+  "actions": [
+    {
+      "action": "test connectivity",
+      "identifier": "test_connectivity",
+      "description": "Validates that the configured default provider is reachable and authenticated by listing its models.",
+      "verbose": "Uses the asset's default_provider. Calls the provider's list-models endpoint (no token cost) and reports the number of visible models.",
+      "type": "test",
+      "read_only": true,
+      "parameters": {},
+      "output": [],
+      "versions": "EQ(*)"
+    },
+    {
+      "action": "ask ai",
+      "identifier": "ask_ai",
+      "description": "Send a prompt to an AI provider and return the model's answer. The asset system prompt and iron laws are applied provider-agnostically.",
+      "verbose": "Resolves provider/model from the parameters, falling back to the asset defaults. The effective system prompt (system_prompt + iron_laws) is injected into the provider's native system slot.",
+      "type": "generic",
+      "read_only": false,
+      "parameters": {
+        "prompt": {
+          "description": "The user prompt to send to the model.",
+          "data_type": "string",
+          "required": true,
+          "primary": true,
+          "order": 0
+        },
+        "model_provider": {
+          "description": "AI provider to use. Falls back to the asset default_provider if omitted.",
+          "data_type": "string",
+          "value_list": ["openai", "anthropic", "google", "bedrock", "custom", "lmstudio", "ollama"],
+          "required": false,
+          "order": 1
+        },
+        "model_name": {
+          "description": "Model name/ID to query (e.g. gpt-4o, claude-sonnet-4-6, gemini-2.5-pro, anthropic.claude-3-5-sonnet-20240620-v1:0). Falls back to default_model.",
+          "data_type": "string",
+          "required": false,
+          "order": 2
+        },
+        "temperature": {
+          "description": "Sampling temperature override for this call (0.0 - 2.0).",
+          "data_type": "numeric",
+          "required": false,
+          "order": 3
+        },
+        "max_tokens": {
+          "description": "Maximum output tokens override for this call.",
+          "data_type": "numeric",
+          "required": false,
+          "order": 4
+        }
+      },
+      "output": [
+        {
+          "data_path": "action_result.parameter.prompt",
+          "data_type": "string",
+          "column_name": "Prompt",
+          "column_order": 0
+        },
+        {
+          "data_path": "action_result.parameter.model_provider",
+          "data_type": "string",
+          "contains": [],
+          "column_name": "Provider (param)",
+          "column_order": 1
+        },
+        {
+          "data_path": "action_result.parameter.model_name",
+          "data_type": "string",
+          "column_name": "Model (param)",
+          "column_order": 2
+        },
+        {
+          "data_path": "action_result.parameter.temperature",
+          "data_type": "numeric"
+        },
+        {
+          "data_path": "action_result.parameter.max_tokens",
+          "data_type": "numeric"
+        },
+        {
+          "data_path": "action_result.data.*.response",
+          "data_type": "string",
+          "column_name": "Answer",
+          "column_order": 3
+        },
+        {
+          "data_path": "action_result.data.*.provider",
+          "data_type": "string",
+          "column_name": "Provider",
+          "column_order": 4
+        },
+        {
+          "data_path": "action_result.data.*.model",
+          "data_type": "string",
+          "column_name": "Model",
+          "column_order": 5
+        },
+        {
+          "data_path": "action_result.data.*.finish_reason",
+          "data_type": "string"
+        },
+        {
+          "data_path": "action_result.data.*.prompt_tokens",
+          "data_type": "numeric"
+        },
+        {
+          "data_path": "action_result.data.*.completion_tokens",
+          "data_type": "numeric"
+        },
+        {
+          "data_path": "action_result.data.*.total_tokens",
+          "data_type": "numeric",
+          "column_name": "Total Tokens",
+          "column_order": 6
+        },
+        {
+          "data_path": "action_result.data.*.system_prompt_applied",
+          "data_type": "boolean"
+        },
+        {
+          "data_path": "action_result.summary.provider",
+          "data_type": "string"
+        },
+        {
+          "data_path": "action_result.summary.model",
+          "data_type": "string"
+        },
+        {
+          "data_path": "action_result.summary.total_tokens",
+          "data_type": "numeric"
+        },
+        {
+          "data_path": "action_result.summary.response_chars",
+          "data_type": "numeric"
+        },
+        {
+          "data_path": "action_result.status",
+          "data_type": "string",
+          "column_name": "Status",
+          "column_order": 7
+        },
+        {
+          "data_path": "action_result.message",
+          "data_type": "string"
+        }
+      ],
+      "render": {
+        "type": "custom",
+        "width": 12,
+        "height": 10,
+        "view": "ask_ai_view.display_ask_ai",
+        "title": "AI Answer"
+      },
+      "versions": "EQ(*)"
+    },
+    {
+      "action": "list models",
+      "identifier": "list_models",
+      "description": "List the models available for a provider (answers 'which models do you have').",
+      "verbose": "Falls back to the asset default_provider if model_provider is omitted.",
+      "type": "investigate",
+      "read_only": true,
+      "parameters": {
+        "model_provider": {
+          "description": "AI provider whose models should be listed. Falls back to the asset default_provider if omitted.",
+          "data_type": "string",
+          "value_list": ["openai", "anthropic", "google", "bedrock", "custom", "lmstudio", "ollama"],
+          "required": false,
+          "order": 0
+        }
+      },
+      "output": [
+        {
+          "data_path": "action_result.parameter.model_provider",
+          "data_type": "string",
+          "column_name": "Provider (param)",
+          "column_order": 0
+        },
+        {
+          "data_path": "action_result.data.*.provider",
+          "data_type": "string",
+          "column_name": "Provider",
+          "column_order": 1
+        },
+        {
+          "data_path": "action_result.data.*.model",
+          "data_type": "string",
+          "column_name": "Model",
+          "column_order": 2
+        },
+        {
+          "data_path": "action_result.summary.provider",
+          "data_type": "string"
+        },
+        {
+          "data_path": "action_result.summary.num_models",
+          "data_type": "numeric",
+          "column_name": "Model Count",
+          "column_order": 3
+        },
+        {
+          "data_path": "action_result.status",
+          "data_type": "string"
+        },
+        {
+          "data_path": "action_result.message",
+          "data_type": "string"
+        }
+      ],
+      "versions": "EQ(*)"
+    }
+  ]
+}

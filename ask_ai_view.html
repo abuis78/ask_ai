@@ -1,0 +1,38 @@
+{% block widget_content %}
+<style>
+  .ask-ai-wrap { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+  .ask-ai-card { border: 1px solid rgba(127,127,127,0.25); border-radius: 8px; padding: 14px 16px; margin: 10px 0; }
+  .ask-ai-meta { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 10px; }
+  .ask-ai-badge { display: inline-block; padding: 2px 9px; border-radius: 12px; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.4px; background: #5b8def; color: #fff; }
+  .ask-ai-model { font-size: 12px; opacity: 0.85; font-weight: 600; }
+  .ask-ai-chip { font-size: 11px; opacity: 0.7; padding: 1px 8px; border: 1px solid rgba(127,127,127,0.35); border-radius: 10px; }
+  .ask-ai-label { font-size: 11px; text-transform: uppercase; letter-spacing: 0.5px; opacity: 0.6; margin: 8px 0 4px; }
+  .ask-ai-prompt, .ask-ai-answer { white-space: pre-wrap; word-break: break-word; margin: 0; padding: 10px 12px; border-radius: 6px; font-size: 13px; line-height: 1.5; }
+  .ask-ai-prompt { background: rgba(127,127,127,0.10); }
+  .ask-ai-answer { background: rgba(91,141,239,0.10); border-left: 3px solid #5b8def; }
+</style>
+
+<div class="ask-ai-wrap">
+  {% for result in results %}
+    <div class="ask-ai-card">
+      <div class="ask-ai-meta">
+        <span class="ask-ai-badge">{{ result.data.provider }}</span>
+        <span class="ask-ai-model">{{ result.data.model }}</span>
+        {% if result.data.total_tokens %}<span class="ask-ai-chip">{{ result.data.total_tokens }} tokens</span>{% endif %}
+        {% if result.data.finish_reason %}<span class="ask-ai-chip">{{ result.data.finish_reason }}</span>{% endif %}
+        {% if result.data.system_prompt_applied %}<span class="ask-ai-chip">system + iron laws</span>{% endif %}
+      </div>
+
+      {% if result.param.prompt %}
+        <div class="ask-ai-label">Prompt</div>
+        <div class="ask-ai-prompt">{{ result.param.prompt }}</div>
+      {% endif %}
+
+      <div class="ask-ai-label">Answer</div>
+      <div class="ask-ai-answer">{{ result.data.response }}</div>
+    </div>
+  {% empty %}
+    <div class="ask-ai-card">No AI results to display.</div>
+  {% endfor %}
+</div>
+{% endblock %}
