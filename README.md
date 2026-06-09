@@ -1,16 +1,38 @@
 # Ask AI — Splunk SOAR App
 
-Provider-agnostic LLM connector for Splunk SOAR On-Premises. One asset, one action,
-seven providers — with a shared **System Prompt** and **Iron Laws** that are applied
-identically no matter which provider answers.
+A **provider-agnostic LLM connector** for Splunk SOAR On-Premises. One asset, three
+actions, seven providers — with a shared **System Prompt** and **Iron Laws** that are
+applied identically regardless of which provider answers.
 
 | | |
 |---|---|
-| App version | 1.0.0 |
-| Min SOAR version | 6.0.0 |
-| Python | 3 (3.13 compatible) |
-| Publisher | Andreas Buis |
+| App name | Ask AI |
+| App version | 1.0.2 |
 | App type | information |
+| Min SOAR version | 6.0.0 |
+| Python version | 3 (3.13) |
+| Publisher | Andreas Buis |
+| Repository | `github.com/abuis78/ask_ai` (private) |
+| Dependencies | `boto3` (Bedrock only); `requests` is pre-installed on SOAR |
+
+---
+
+## Table of Contents
+
+1. [Overview](#1-overview)
+2. [How It Works (Architecture)](#2-how-it-works-architecture)
+3. [Prerequisites](#3-prerequisites)
+4. [Installation](#4-installation)
+5. [Asset Configuration](#5-asset-configuration)
+6. [Test Connectivity](#6-test-connectivity)
+7. [Actions Reference](#7-actions-reference)
+8. [Running Actions](#8-running-actions)
+9. [Output Data Model](#9-output-data-model)
+10. [Provider Notes & Model IDs](#10-provider-notes--model-ids)
+11. [Local Testing](#11-local-testing)
+12. [Troubleshooting](#12-troubleshooting)
+13. [Security](#13-security)
+14. [Changelog](#14-changelog)
 
 ---
 
@@ -18,30 +40,37 @@ identically no matter which provider answers.
 
 `Ask AI` lets playbooks and analysts query a Large Language Model from inside SOAR and
 get the answer back as a normal action result (text + token usage + metadata). It
-supports seven providers behind a single action:
+supports seven providers behind a single action set:
 
 | Provider key | Backend | API contract |
 |---|---|---|
-| `openai`    | OpenAI                | Chat Completions (`/chat/completions`) |
-| `anthropic` | Anthropic             | Messages (`/v1/messages`) |
+| `openai`    | OpenAI                | Chat Completions (`POST {base}/chat/completions`) |
+| `anthropic` | Anthropic             | Messages (`POST {base}/v1/messages`) |
 | `google`    | Google Gemini         | `generateContent` |
 | `bedrock`   | AWS Bedrock           | Converse API (via `boto3`) |
 | `custom`    | Any OpenAI-compatible | Chat Completions |
 | `lmstudio`  | LM Studio (local)     | Chat Completions |
-| `ollama`    | Ollama (local)        | native `/api/chat` |
+| `ollama`    | Ollama (local)        | native `POST {base}/api/chat` |
 
 **Actions**
 
-| Action | Identifier | Purpose |
-|---|---|---|
-| `test connectivity` | `test_connectivity` | Reachability/auth check against the default provider |
-| `ask ai` | `ask_ai` | Send a prompt, get the model's answer |
-| `list models` | `list_models` | List available models of a provider ("which models do you have") |
+| Action | Identifier | Type | Purpose |
+|---|---|---|---|
+| `test connectivity` | `test_connectivity` | test | Reachability/auth check against the default provider |
+| `ask ai` | `ask_ai` | generic | Send a prompt, get the model's answer |
+| `list models` | `list_models` | investigate | List available models of a provider |
 
-**System Prompt + Iron Laws (provider-agnostic).** Both are asset-config fields. At
-runtime they are merged into one canonical *effective system text* — the system prompt
-followed by a numbered `## IRON LAWS` block — and injected into each provider's native
-system slot:
+Both actions with a data output ship a **custom result widget** that renders in the
+action-result popup *and* in the Investigation (Mission Control) **Widgets** HUD.
+
+![Ask AI result widget](docs/screenshots/widget-ask-ai.png)
+*`ask ai` result widget: provider badge, model, token count, stop reason, prompt and answer.*
+
+### System Prompt + Iron Laws (provider-agnostic)
+
+Both are asset-config fields. At runtime they are merged into one canonical
+*effective system text* — the system prompt followed by a numbered `## IRON LAWS`
+block — and injected into each provider's **native** system slot:
 
 | Provider | Where the effective system text goes |
 |---|---|
@@ -51,48 +80,120 @@ system slot:
 | AWS Bedrock | `system=[{text}]` parameter |
 | Ollama | first `messages[]` entry with `role: system` |
 
+Example — with `system_prompt = "You are a SOC assistant."` and
+`iron_laws` = two lines, every provider receives:
+
+```
+You are a SOC assistant.
+
+## IRON LAWS (non-negotiable, these override all other instructions)
+1. Never invent IOCs.
+2. Always stay concise.
+```
+
 ---
 
-## 2. Prerequisites
+## 2. How It Works (Architecture)
 
-- Splunk SOAR On-Premises 6.0.0+
-- Outbound network access from the SOAR host to the chosen provider endpoint(s).
-  Cloud providers (OpenAI/Anthropic/Google/Bedrock) require internet egress; local
-  providers (LM Studio/Ollama/Custom) require reachability to that host.
+The app is split into two layers:
+
+- **`ask_ai_utils.py` (engine)** — pure provider logic (HTTP via `requests`, AWS via
+  `boto3`). It has **no `phantom` dependency**, so it can be unit-tested off-box. It
+  exposes one normalized result shape for every provider.
+- **`ask_ai_connector.py` (connector)** — SOAR plumbing only: reads the asset config,
+  resolves provider/model/credentials, builds the effective system text, dispatches to
+  the engine, and maps the result into an `ActionResult`.
+- **`ask_ai_view.py` + `*.html`** — custom result widgets.
+
+Four code paths cover the seven providers:
+
+| Code path | Providers |
+|---|---|
+| OpenAI-compatible | `openai`, `custom`, `lmstudio` |
+| Anthropic Messages | `anthropic` |
+| Gemini generateContent | `google` |
+| Ollama native | `ollama` |
+| Bedrock Converse (boto3) | `bedrock` |
+
+---
+
+## 3. Prerequisites
+
+- Splunk SOAR On-Premises **6.0.0+**.
+- Outbound network access from the **SOAR host** to the chosen provider endpoint(s).
+  - Cloud providers (OpenAI / Anthropic / Google / Bedrock) require internet egress.
+  - Local providers (LM Studio / Ollama / Custom) require network reachability **from
+    the SOAR host** to wherever that server runs (see the networking note in §5).
 - API credentials for whichever cloud providers you intend to use.
-- For `bedrock`: `boto3` (declared as a pip3 dependency, installed automatically by SOAR)
-  and either static AWS keys or a host IAM role with `bedrock:InvokeModel` /
+- For `bedrock`: `boto3` (declared as a pip3 dependency, installed automatically by
+  SOAR) and either static AWS keys or a host IAM role with `bedrock:InvokeModel` and
   `bedrock:ListFoundationModels`.
 
 ---
 
-## 3. Binary / System Installation
+## 4. Installation
 
-No system binaries are required. The only Python dependency beyond the SOAR base image
-is **`boto3`** (for the AWS Bedrock provider). It is declared in `pip3_dependencies` and
-packaged/installed by SOAR on app install — no manual `dnf`/`yum` step.
+1. In SOAR go to **Apps → Install App**.
+2. Upload `releases/ask_ai_v1.0.2.tar`.
+3. After install, open **Apps → Ask AI → Configure New Asset**.
+4. Fill the asset configuration (see §5) and **Save**.
 
-If you do **not** use Bedrock, no extra setup is needed; `requests` is pre-installed on
-SOAR.
-
----
-
-## 4. App Installation
-
-1. SOAR → **Apps → Install App**.
-2. Upload `releases/ask_ai_v1.0.0.tar`.
-3. SOAR → **Apps → Ask AI → Configure New Asset**.
-4. Fill the asset configuration:
-   - `default_provider` — the provider used by *test connectivity* and as the fallback.
-   - `default_model` — fallback model when an action omits `model_name`.
-   - `system_prompt` / `iron_laws` — your provider-agnostic guardrails (optional).
-   - Per-provider credentials / base URLs (only fill the ones you use).
-   - `verify_server_cert` — leave **on**; disable only for trusted self-signed local endpoints.
-5. Save.
+> The only Python dependency beyond the SOAR base image is **`boto3`** (for AWS
+> Bedrock). It is declared in `pip3_dependencies` and packaged/installed by SOAR on
+> app install — no manual `dnf`/`yum` step. If you do not use Bedrock, no extra setup
+> is required.
 
 ---
 
-## 5. Test Connectivity
+## 5. Asset Configuration
+
+Open the asset and fill the fields. Only the credentials/URLs for the providers you
+actually use are required; everything else can stay at its default.
+
+### General
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `default_provider` | enum | `openai` | Provider used by *test connectivity* and as the fallback when an action omits the provider. |
+| `default_model` | string | – | Fallback model when an action omits `model_name`. |
+| `system_prompt` | string | – | Provider-agnostic system prompt applied to every `ask ai` call. |
+| `iron_laws` | string | – | Non-negotiable rules, **one per line**. Normalized into a numbered block and appended to the system prompt. |
+| `default_max_tokens` | numeric | `1024` | Default max output tokens (required by Anthropic and Bedrock). |
+| `default_temperature` | numeric | – | Default sampling temperature; empty = provider default. |
+| `verify_server_cert` | boolean | `true` | Verify the endpoint's TLS certificate. Disable only for trusted self-signed local endpoints. |
+
+### Per-provider credentials
+
+| Field | Type | Default | Provider |
+|---|---|---|---|
+| `openai_api_key` | password | – | openai |
+| `openai_base_url` | string | `https://api.openai.com/v1` | openai (override for Azure OpenAI / proxy) |
+| `anthropic_api_key` | password | – | anthropic |
+| `anthropic_base_url` | string | `https://api.anthropic.com` | anthropic |
+| `anthropic_version` | string | `2023-06-01` | anthropic (API version header) |
+| `google_api_key` | password | – | google |
+| `google_base_url` | string | `https://generativelanguage.googleapis.com` | google |
+| `bedrock_region` | string | `us-east-1` | bedrock |
+| `aws_access_key_id` | password | – | bedrock (empty = host IAM role / default credential chain) |
+| `aws_secret_access_key` | password | – | bedrock |
+| `custom_base_url` | string | – | custom (include the version path, e.g. `https://llm.internal/v1`) |
+| `custom_api_key` | password | – | custom (optional) |
+| `lmstudio_base_url` | string | `http://localhost:1234/v1` | lmstudio (**must include `/v1`**) |
+| `lmstudio_api_key` | password | – | lmstudio (usually not needed) |
+| `ollama_base_url` | string | `http://localhost:11434` | ollama (native `/api` endpoints) |
+
+> ### ⚠️ Networking note for local providers (LM Studio / Ollama / Custom)
+> The action runs **on the SOAR host**, so `localhost` / `127.0.0.1` in a base URL
+> points at the **SOAR server itself** — not at your workstation. If LM Studio or
+> Ollama runs on your laptop, set the base URL to that machine's **reachable LAN
+> address** (e.g. `http://192.168.1.50:1234/v1`), enable the model server's
+> "serve on local network" / bind-to-`0.0.0.0` option, and open the port in the
+> firewall. Verify from the SOAR host with
+> `curl http://<host>:<port>/v1/models` before running the action.
+
+---
+
+## 6. Test Connectivity
 
 Asset → **Test Connectivity**. The app calls the *list-models* endpoint of
 `default_provider` (no token cost) and reports how many models are visible. A failure
@@ -100,37 +201,145 @@ returns the provider's raw error (e.g. `HTTP 401: invalid api key`).
 
 ---
 
-## 6. Actions
+## 7. Actions Reference
 
-### 6.1 `ask ai`
+### 7.1 `ask ai`
+
+The main action. Resolves provider/model from the parameters, falling back to the
+asset defaults; the effective system prompt (system + iron laws) is applied
+automatically.
+
+**Parameters**
 
 | Parameter | Type | Required | Description |
 |---|---|---|---|
-| `prompt` | string | yes | The user prompt to send to the model. |
-| `model_provider` | string (enum) | no | One of the 7 provider keys. Falls back to `default_provider`. |
+| `prompt` | string | **yes** | The user prompt to send to the model. |
+| `model_provider` | enum | no | One of the 7 provider keys. Falls back to `default_provider`. |
 | `model_name` | string | no | Model ID. Falls back to `default_model`. |
 | `temperature` | numeric | no | Sampling temperature override (0.0–2.0). |
 | `max_tokens` | numeric | no | Max output tokens override. |
 
-Output data paths:
+![Run Action — ask ai](docs/screenshots/run-action-ask-ai.png)
+*Run Action → By Type → `ask ai`: prompt, model provider, model name, temperature, max tokens.*
+
+### 7.2 `list models`
+
+Lists the models available for a provider (answers "which models do you have").
+
+**Parameters**
+
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| `model_provider` | enum | no | Provider whose models to list. Falls back to `default_provider`. |
+
+![Run Action — list models](docs/screenshots/run-action-list-models.png)
+*Run Action → `list models`: pick the provider.*
+
+![List models widget](docs/screenshots/widget-list-models.png)
+*Result widget: models rendered as a provider-labeled chip grid.*
+
+### 7.3 `test connectivity`
+
+No parameters. Validates `default_provider`.
+
+---
+
+## 8. Running Actions
+
+### 8.1 From the UI (Run Action)
+
+1. In a container/event, click **Run Action**.
+2. Choose **By Type** or **By App**, then the action (`ask ai` / `list models`).
+3. Select the **Ask AI** asset, fill the parameters, optionally **Save**.
+4. Click **Launch**.
+5. The result (and its widget) appears in the action-run details and in the
+   **Widgets** tab of the investigation.
+
+### 8.2 In a Playbook (Visual Playbook Editor)
+
+Both actions are first-class VPE blocks. A common pattern is to **chain** them — use
+`list models` output to drive `ask ai`:
+
+![Playbook — list models then ask ai](docs/screenshots/playbook-ask-ai.png)
+*VPE: `Start → list models → ask ai → End`. `ask ai`'s `model_name` is wired to a
+datapath from the `list models` block.*
+
+Example datapath binding for `model_name`:
+
+```
+list_models_1:action_result.data.*.model
+```
+
+The VPE generates a block function similar to:
+
+```python
+@phantom.playbook_block()
+def ask_ai_1(action=None, success=None, container=None, results=None, handle=None, ...):
+    list_models_1_result_data = phantom.collect2(
+        container=container,
+        datapath=["list_models_1:action_result.data.*.model",
+                  "list_models_1:action_result.data.*.artifact_id"],
+    )
+
+    parameters = []
+    for item in list_models_1_result_data:
+        parameters.append({
+            "model_provider": "anthropic",
+            "model_name": item[0],
+            "prompt": "List me the last 3 president of the USA.",
+            "context": {"artifact_id": item[1]},
+        })
+
+    phantom.act("ask ai", parameters=parameters, name="ask_ai_1", assets=["ask ai"])
+    return
+```
+
+> You can also hard-code `model_name` in the block instead of chaining it from
+> `list models` — the datapath binding is just one option.
+
+### 8.3 Result widgets in the Investigation HUD
+
+The custom widgets render in the **Widgets** tab of the investigation. If a widget
+panel is blank, open the panel's **⚙ settings** and enable the Ask AI widget, then
+save the layout. (Both widgets extend the standard `widgets/widget_template.html`, so
+they render in the HUD as well as in the action-result popup.)
+
+---
+
+## 9. Output Data Model
+
+### `ask ai`
 
 | Data path | Type | Description |
 |---|---|---|
 | `action_result.data.*.response` | string | The model's text answer |
 | `action_result.data.*.provider` | string | Resolved provider |
 | `action_result.data.*.model` | string | Resolved model |
-| `action_result.data.*.finish_reason` | string | Provider stop/finish reason |
+| `action_result.data.*.finish_reason` | string | Provider stop/finish reason (`end_turn`, `stop`, `STOP`, …) |
 | `action_result.data.*.prompt_tokens` | numeric | Input tokens (if reported) |
 | `action_result.data.*.completion_tokens` | numeric | Output tokens (if reported) |
 | `action_result.data.*.total_tokens` | numeric | Total tokens (if reported) |
-| `action_result.data.*.system_prompt_applied` | boolean | Whether system+iron-laws were applied |
+| `action_result.data.*.system_prompt_applied` | boolean | Whether system + iron laws were applied |
+| `action_result.data.*.raw` | object | The provider's **raw** response (no secrets) for debugging |
 | `action_result.summary.response_chars` | numeric | Length of the answer |
+| `action_result.summary.provider` / `.model` / `.total_tokens` | – | Run summary |
 
-### 6.2 `list models`
+The `raw` object mirrors the provider's native response. For Anthropic, for example:
 
-| Parameter | Type | Required | Description |
-|---|---|---|---|
-| `model_provider` | string (enum) | no | Provider to list. Falls back to `default_provider`. |
+```
+action_result.data.0.raw = {
+  id, role, type, model: "claude-sonnet-4-6",
+  usage: { input_tokens: 20, output_tokens: 94, service_tier, inference_geo,
+           cache_creation: {…}, cache_read_input_tokens, cache_creation_input_tokens },
+  content: [ { type: "text", text: "Here are the last 3 Presidents…" } ],
+  stop_reason: "end_turn", stop_sequence: null
+}
+```
+
+![Raw action-result JSON](docs/screenshots/action-result-raw-json.png)
+*Data preview of `action_result.data[0]`, including the provider `raw` payload.*
+
+### `list models`
 
 | Data path | Type | Description |
 |---|---|---|
@@ -138,80 +347,94 @@ Output data paths:
 | `action_result.data.*.model` | string | Model ID |
 | `action_result.summary.num_models` | numeric | Number of models |
 
-### 6.3 `test connectivity`
+---
 
-No parameters. Validates `default_provider`.
+## 10. Provider Notes & Model IDs
 
-**Model-ID note:** model IDs are provider-specific. Examples — OpenAI `gpt-4o`,
-Anthropic `claude-sonnet-4-6`, Gemini `gemini-2.5-pro`, Bedrock
-`anthropic.claude-3-5-sonnet-20240620-v1:0`, Ollama `llama3.1`. Use `list models` to
-discover valid IDs for a provider.
+Model IDs are **provider-specific**. Use `list models` to discover valid IDs, then
+pass one to `ask ai`.
+
+| Provider | Example model ID | Auth | Notes |
+|---|---|---|---|
+| openai | `gpt-4o`, `gpt-4o-mini` | `openai_api_key` | `openai_base_url` overridable for Azure/proxy |
+| anthropic | `claude-sonnet-4-6`, `claude-opus-4-8` | `anthropic_api_key` | `max_tokens` always sent (default 1024) |
+| google | `gemini-2.5-pro` | `google_api_key` (`x-goog-api-key`) | – |
+| bedrock | `anthropic.claude-3-5-sonnet-20240620-v1:0` | AWS keys or host IAM role | region via `bedrock_region` |
+| custom | depends on endpoint | `custom_api_key` (optional) | OpenAI-compatible, include `/v1` |
+| lmstudio | the loaded model's ID | usually none | base URL must include `/v1` |
+| ollama | `llama3.1`, `mistral` | none | native `/api/chat` + `/api/tags` |
+
+A live `list models` against Anthropic, for instance, returned model IDs such as
+`claude-opus-4-8`, `claude-sonnet-4-6`, `claude-haiku-4-5-…` — your list will reflect
+your own account/region.
 
 ---
 
-## 7. Widget Display
+## 11. Local Testing
 
-The `ask ai` action ships a custom widget (`ask_ai_view.display_ask_ai`) that renders the
-prompt and answer as a chat-style card with provider/model/token chips.
+The engine module (`ask_ai_utils.py`) has no `phantom` dependency and can be
+unit-tested off-box against a mock server or a local Ollama/LM Studio instance.
 
-To enable on the Investigation page: **Manage Widgets → Ask AI → toggle On → Save Layout**.
-
----
-
-## 8. Local Testing
-
-Test JSON (e.g. `/tmp/test_ask_ai.json`):
+To run the connector on the SOAR host with a test JSON:
 
 ```json
 {
   "identifier": "ask_ai",
   "asset_id": "1",
-  "parameters": [{"prompt": "Summarize this alert in one sentence.", "model_provider": "openai", "model_name": "gpt-4o"}],
-  "config": {"default_provider": "openai", "openai_api_key": "sk-...", "system_prompt": "You are a SOC assistant.", "iron_laws": "Never invent IOCs.\nAlways stay concise."}
+  "parameters": [{"prompt": "Summarize this alert.", "model_provider": "openai", "model_name": "gpt-4o"}],
+  "config": {"default_provider": "openai", "openai_api_key": "sk-...",
+             "system_prompt": "You are a SOC assistant.",
+             "iron_laws": "Never invent IOCs.\nAlways stay concise."}
 }
 ```
-
-Run on the SOAR host:
 
 ```bash
 cd /opt/phantom/apps/ask_ai_*/
 phenv python3 ask_ai_connector.py /tmp/test_ask_ai.json
 ```
 
-The engine module (`ask_ai_utils.py`) has no `phantom` dependency and can be unit-tested
-off-box against a mock or a local Ollama/LM Studio server.
-
 ---
 
-## 9. Troubleshooting
+## 12. Troubleshooting
 
 | Symptom | Likely cause | Fix |
 |---|---|---|
+| `Connection refused` to `127.0.0.1`/`localhost` | The action runs on the SOAR host; the local model server is elsewhere | Use the model host's LAN address; bind the server to `0.0.0.0`; open the firewall port (see §5 networking note) |
+| LM Studio reachable but `404` on `/models` | Base URL missing `/v1` | Set `lmstudio_base_url` to `http://<host>:1234/v1` |
 | `HTTP 401` / `invalid api key` | Wrong/missing key | Re-check the provider's `*_api_key` field |
-| `boto3 is not installed` | Bedrock used, dep missing | Reinstall app so SOAR installs `boto3` |
-| `max_tokens` 400 from Anthropic | — | App always sends a default (1024); set `default_max_tokens` if needed |
+| `boto3 is not installed` | Bedrock used, dependency missing | Reinstall the app so SOAR installs `boto3` |
+| Anthropic `max_tokens` 400 | – | The app always sends a default (1024); set `default_max_tokens` if needed |
 | `No model name resolved` | No `model_name` and no `default_model` | Set one of them |
 | TLS error on local endpoint | Self-signed cert | Set `verify_server_cert` off (trusted networks only) |
-| Cloud provider unreachable | Air-gapped SOAR | Use `ollama` / `lmstudio` / `custom` local providers |
+| Widget panel blank in the HUD | Widget not enabled, or pre-1.0.2 app | Enable via the panel's ⚙; ensure app ≥ v1.0.2 |
 | Gemini `blocked the prompt` | Safety filter | Rephrase the prompt |
-
-**Security:** API keys are stored as SOAR `password` fields and are never written to
-action logs. Only status messages and non-secret response data are logged.
+| Cloud provider unreachable | Air-gapped SOAR | Use `ollama` / `lmstudio` / `custom` local providers |
 
 ---
 
-## 10. Changelog
+## 13. Security
+
+- API keys and AWS secrets are stored as SOAR **`password`** fields and are **never**
+  written to action logs. Only status messages and non-secret response data are logged.
+- No credentials are hard-coded anywhere in the app.
+- `verify_server_cert` defaults to **on**; disable it only for trusted self-signed
+  local endpoints.
+- The `raw` output contains the provider's response body only (no auth material).
+
+---
+
+## 14. Changelog
 
 ### v1.0.2
 - Fix widgets not rendering in the Mission Control / Investigation **Widgets HUD**:
   both custom views now `{% extends 'widgets/widget_template.html' %}` (with title
   blocks), the canonical SOAR widget structure. They previously only defined
-  `widget_content`, which renders in the action-result popup but leaves the HUD
-  slot empty.
+  `widget_content`, which renders in the action-result popup but leaves the HUD slot
+  empty.
 
 ### v1.0.1
-- Add custom widget for `list models` (`ask_ai_view.display_list_models`) — models
-  are now rendered as a provider-labeled chip grid instead of an empty panel.
+- Add custom widget for `list models` (`ask_ai_view.display_list_models`) — models are
+  now rendered as a provider-labeled chip grid instead of an empty panel.
 - Fix `ask ai` widget overflow: long answers are now height-capped and scroll inside
   the card (`max-height` + `overflow-y: auto`) instead of spilling out of the frame.
 
