@@ -202,6 +202,13 @@ action logs. Only status messages and non-secret response data are logged.
 
 ## 10. Changelog
 
+### v1.0.2
+- Fix widgets not rendering in the Mission Control / Investigation **Widgets HUD**:
+  both custom views now `{% extends 'widgets/widget_template.html' %}` (with title
+  blocks), the canonical SOAR widget structure. They previously only defined
+  `widget_content`, which renders in the action-result popup but leaves the HUD
+  slot empty.
+
 ### v1.0.1
 - Add custom widget for `list models` (`ask_ai_view.display_list_models`) — models
   are now rendered as a provider-labeled chip grid instead of an empty panel.
