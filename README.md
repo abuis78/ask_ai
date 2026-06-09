@@ -202,6 +202,12 @@ action logs. Only status messages and non-secret response data are logged.
 
 ## 10. Changelog
 
+### v1.0.1
+- Add custom widget for `list models` (`ask_ai_view.display_list_models`) — models
+  are now rendered as a provider-labeled chip grid instead of an empty panel.
+- Fix `ask ai` widget overflow: long answers are now height-capped and scroll inside
+  the card (`max-height` + `overflow-y: auto`) instead of spilling out of the frame.
+
 ### v1.0.0
 - Initial release.
 - Actions: `test connectivity`, `ask ai`, `list models`.

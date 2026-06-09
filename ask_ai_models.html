@@ -1,0 +1,34 @@
+{% block widget_content %}
+<style>
+  .aim-wrap { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+  .aim-card { border: 1px solid rgba(127,127,127,0.25); border-radius: 8px; padding: 14px 16px; margin: 10px 0; }
+  .aim-head { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 12px; }
+  .aim-badge { display: inline-block; padding: 2px 9px; border-radius: 12px; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.4px; background: #5b8def; color: #fff; }
+  .aim-count { font-size: 12px; opacity: 0.75; font-weight: 600; }
+  .aim-grid { display: flex; flex-wrap: wrap; gap: 8px; max-height: 460px; overflow-y: auto; }
+  .aim-model { font-size: 12px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; padding: 4px 10px; border: 1px solid rgba(91,141,239,0.4); border-radius: 6px; background: rgba(91,141,239,0.08); word-break: break-all; }
+  .aim-empty { font-size: 13px; opacity: 0.7; }
+</style>
+
+<div class="aim-wrap">
+  {% for result in results %}
+    <div class="aim-card">
+      <div class="aim-head">
+        {% if result.provider %}<span class="aim-badge">{{ result.provider }}</span>{% endif %}
+        <span class="aim-count">{{ result.count }} model{{ result.count|pluralize }}</span>
+      </div>
+      {% if result.models %}
+        <div class="aim-grid">
+          {% for model in result.models %}
+            <span class="aim-model">{{ model }}</span>
+          {% endfor %}
+        </div>
+      {% else %}
+        <div class="aim-empty">{{ result.message|default:"No models returned." }}</div>
+      {% endif %}
+    </div>
+  {% empty %}
+    <div class="aim-card aim-empty">No model results to display.</div>
+  {% endfor %}
+</div>
+{% endblock %}
