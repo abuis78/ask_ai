@@ -425,6 +425,16 @@ phenv python3 ask_ai_connector.py /tmp/test_ask_ai.json
 
 ## 14. Changelog
 
+### v1.0.3 — security hardening
+- **F1** (#1): URL-encode `model_name` before interpolating it into the Gemini request
+  URL (`urllib.parse.quote`), preventing path/query manipulation on the configured host.
+- **F2** (#2): clamp `temperature` to `[0.0, 2.0]` and `max_tokens` to
+  `[1, 16384]` (`MAX_OUTPUT_TOKENS_CAP`) to prevent cost/resource abuse.
+- **F3** (#3): pin the `boto3` dependency (`boto3>=1.34,<2`) for reproducible installs.
+- Note: `verify_server_cert` is **asset-global** across all providers of an asset
+  (see §5). For mixed cloud + self-signed-local setups, prefer separate assets over
+  disabling certificate verification globally.
+
 ### v1.0.2
 - Fix widgets not rendering in the Mission Control / Investigation **Widgets HUD**:
   both custom views now `{% extends 'widgets/widget_template.html' %}` (with title

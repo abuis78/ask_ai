@@ -26,11 +26,13 @@
 #   }
 
 import re
+from urllib.parse import quote
 
 import requests
 
 DEFAULT_TIMEOUT = 120
 DEFAULT_MAX_TOKENS = 1024
+MAX_OUTPUT_TOKENS_CAP = 16384
 DEFAULT_ANTHROPIC_VERSION = "2023-06-01"
 
 PROVIDERS = ["openai", "anthropic", "google", "bedrock", "custom", "lmstudio", "ollama"]
@@ -123,6 +125,22 @@ def coerce_int(value):
             return int(float(value))
         except (TypeError, ValueError):
             return None
+
+
+def clamp_float(value, lo, hi, default=None):
+    """Coerce to float and clamp into [lo, hi]; return default if not a number."""
+    v = coerce_float(value)
+    if v is None:
+        return default
+    return max(lo, min(hi, v))
+
+
+def clamp_int(value, lo, hi, default=None):
+    """Coerce to int and clamp into [lo, hi]; return default if not a number."""
+    v = coerce_int(value)
+    if v is None:
+        return default
+    return max(lo, min(hi, v))
 
 
 def _truncate(text, limit=800):
@@ -253,7 +271,7 @@ def call_gemini(
 ):
     if not api_key:
         raise AskAIError("Google API key is not configured.")
-    url = base_url.rstrip("/") + "/v1beta/models/{}:generateContent".format(model)
+    url = base_url.rstrip("/") + "/v1beta/models/{}:generateContent".format(quote(model, safe=""))
     headers = {"Content-Type": "application/json", "x-goog-api-key": api_key}
 
     payload = {"contents": [{"role": "user", "parts": [{"text": prompt}]}]}

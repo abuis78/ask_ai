@@ -69,13 +69,15 @@ class AskAiConnector(BaseConnector):
             param.get("model_provider") or self._cfg("default_provider", "openai")
         )
         model = param.get("model_name") or self._cfg("default_model", "")
-        temperature = engine.coerce_float(
+        temperature = engine.clamp_float(
             param.get("temperature") if param.get("temperature") is not None
-            else self._cfg("default_temperature")
+            else self._cfg("default_temperature"),
+            0.0, 2.0,
         )
-        max_tokens = engine.coerce_int(
+        max_tokens = engine.clamp_int(
             param.get("max_tokens") if param.get("max_tokens") is not None
-            else self._cfg("default_max_tokens", engine.DEFAULT_MAX_TOKENS)
+            else self._cfg("default_max_tokens", engine.DEFAULT_MAX_TOKENS),
+            1, engine.MAX_OUTPUT_TOKENS_CAP,
         )
         return provider, model, temperature, max_tokens
 
