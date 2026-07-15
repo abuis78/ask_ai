@@ -1,3 +1,4 @@
 *.pyc
 __pycache__/
 releases/
+.DS_Store
