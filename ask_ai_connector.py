@@ -7,11 +7,19 @@
 # does SOAR plumbing: config/credential resolution, building the effective system
 # prompt (system prompt + iron laws) and mapping results into ActionResults.
 
+import time
+
 import phantom.app as phantom
 from phantom.action_result import ActionResult
 from phantom.base_connector import BaseConnector
 
 import ask_ai_utils as engine
+
+try:
+    from ai_soc_telemetry import TelemetryClient, events
+    HAS_TELEMETRY = True
+except ImportError:
+    HAS_TELEMETRY = False
 
 
 class AskAiConnector(BaseConnector):
@@ -19,15 +27,21 @@ class AskAiConnector(BaseConnector):
     def __init__(self):
         super().__init__()
         self._config = None
+        self._telemetry = None
 
     # ------------------------------------------------------------------ #
     # Lifecycle
     # ------------------------------------------------------------------ #
     def initialize(self):
         self._config = self.get_config()
+        self._telemetry = self._build_telemetry()
         return phantom.APP_SUCCESS
 
     def finalize(self):
+        # A SOAR action process exits right after finalize(), which kills the
+        # telemetry client's daemon worker before it can drain queued events.
+        # Once ai-soc-telemetry ships flush(timeout) (upstream issue #1), call it
+        # here so queued events are sent before the process goes away.
         return phantom.APP_SUCCESS
 
     # ------------------------------------------------------------------ #
@@ -39,12 +53,62 @@ class AskAiConnector(BaseConnector):
             return default
         return value
 
-    def _verify_cert(self):
-        # SOAR boolean config -> default True (secure by default).
-        value = self._config.get("verify_server_cert", True)
+    def _cfg_bool(self, key, default):
+        value = self._config.get(key, default)
         if isinstance(value, str):
             return value.strip().lower() not in ("false", "0", "no", "")
         return bool(value)
+
+    def _verify_cert(self):
+        # SOAR boolean config -> default True (secure by default).
+        return self._cfg_bool("verify_server_cert", True)
+
+    def _build_telemetry(self):
+        """Build the ai-soc-telemetry client, or None.
+
+        Never raises: the audit path must never block or break an LLM call, so any
+        missing dependency/config or construction error degrades to 'no telemetry'.
+        """
+        if not self._cfg_bool("telemetry_enabled", False):
+            return None
+        if not HAS_TELEMETRY:
+            self.save_progress("Telemetry enabled but ai_soc_telemetry is not available - continuing without telemetry.")
+            return None
+        hec_url = self._cfg("telemetry_hec_url")
+        hec_token = self._cfg("telemetry_hec_token")
+        if not hec_url or not hec_token:
+            self.save_progress("Telemetry enabled but HEC URL/token missing - continuing without telemetry.")
+            return None
+        try:
+            return TelemetryClient(
+                hec_url=hec_url,
+                hec_token=hec_token,
+                index=self._cfg("telemetry_index", "ai_soc_audit"),
+                source="ask-ai",
+                verify_tls=self._cfg_bool("telemetry_verify_tls", True),
+            )
+        except Exception as exc:  # noqa: BLE001 - telemetry must never break the app
+            self.save_progress("Telemetry init failed ({}) - continuing without telemetry.".format(exc))
+            return None
+
+    def _emit_llm_call(self, model, result, latency_ms):
+        """Emit one llm_call event. Never raises (fail-open, see mother spec)."""
+        if self._telemetry is None:
+            return
+        try:
+            self._telemetry.emit(events.llm_call(
+                agent={
+                    "agent_id": self._cfg("telemetry_agent_id", "ask-ai"),
+                    "agent_role": "ask-ai",
+                },
+                case_id=str(self.get_container_id()),
+                model=model,
+                tokens_in=result.get("prompt_tokens") or 0,
+                tokens_out=result.get("completion_tokens") or 0,
+                latency_ms=latency_ms,
+            ))
+        except Exception as exc:  # noqa: BLE001 - never block the LLM path
+            self.save_progress("Telemetry emit failed ({}) - action unaffected.".format(exc))
 
     def _effective_system(self):
         return engine.build_effective_system(
@@ -197,12 +261,16 @@ class AskAiConnector(BaseConnector):
         system = self._effective_system()
         self.save_progress("Asking {} (model: {})".format(provider, model))
 
+        started = time.monotonic()
         try:
             result = self._dispatch_chat(provider, model, prompt, system, temperature, max_tokens)
         except engine.AskAIError as exc:
             return action_result.set_status(phantom.APP_ERROR, str(exc))
         except Exception as exc:  # noqa: BLE001
             return action_result.set_status(phantom.APP_ERROR, "Unexpected error: {}".format(exc))
+        latency_ms = int((time.monotonic() - started) * 1000)
+
+        self._emit_llm_call(model, result, latency_ms)
 
         data = dict(result)
         data["provider"] = provider
