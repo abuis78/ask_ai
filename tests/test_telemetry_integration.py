@@ -149,6 +149,46 @@ def test_no_event_when_llm_call_fails(monkeypatch):
     assert tele.events == []
 
 
+def test_finalize_flushes_queued_events():
+    """A SOAR action process exits after finalize(); queued events must be flushed."""
+    class FlushSpy:
+        def __init__(self):
+            self.flushed = []
+
+        def emit(self, event):
+            pass
+
+        def flush(self, timeout=5.0):
+            self.flushed.append(timeout)
+            return True
+
+    spy = FlushSpy()
+    conn = _connector({"default_provider": "anthropic"}, telemetry=spy)
+
+    assert conn.finalize() is True
+    assert spy.flushed == [5.0]
+
+
+def test_finalize_without_telemetry_is_noop():
+    conn = _connector({"default_provider": "anthropic"})
+    assert conn._telemetry is None
+    assert conn.finalize() is True
+
+
+def test_finalize_never_fails_when_flush_raises():
+    """Teardown must never fail an action, even if flushing blows up."""
+    class BoomFlush:
+        def emit(self, event):
+            pass
+
+        def flush(self, timeout=5.0):
+            raise RuntimeError("boom")
+
+    conn = _connector({"default_provider": "anthropic"}, telemetry=BoomFlush())
+
+    assert conn.finalize() is True
+
+
 def test_build_telemetry_requires_url_and_token():
     """Enabled but unconfigured must degrade to 'no telemetry', not crash."""
     conn = _connector({"telemetry_enabled": True})

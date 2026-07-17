@@ -6,8 +6,8 @@
   "package_name": "phantom_ask_ai",
   "type": "information",
   "license": "Copyright 2026 Andreas Buis",
-  "app_version": "1.1.0",
-  "utctime_updated": "2026-07-16T16:00:00.000000Z",
+  "app_version": "1.1.1",
+  "utctime_updated": "2026-07-17T08:00:00.000000Z",
   "product_vendor": "Multiple",
   "product_name": "Ask AI",
   "product_version_regex": ".*",
@@ -28,7 +28,7 @@
     "wheel": [
       {
         "module": "ai_soc_telemetry",
-        "input_file": "wheels/py3/ai_soc_telemetry-0.1.0-py3-none-any.whl"
+        "input_file": "wheels/py3/ai_soc_telemetry-0.1.1-py3-none-any.whl"
       }
     ]
   },

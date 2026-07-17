@@ -38,10 +38,14 @@ class AskAiConnector(BaseConnector):
         return phantom.APP_SUCCESS
 
     def finalize(self):
-        # A SOAR action process exits right after finalize(), which kills the
-        # telemetry client's daemon worker before it can drain queued events.
-        # Once ai-soc-telemetry ships flush(timeout) (upstream issue #1), call it
-        # here so queued events are sent before the process goes away.
+        # A SOAR action process exits right after finalize(), which would kill the
+        # telemetry client's daemon worker before it can drain queued events, so
+        # flush before the process goes away.
+        if self._telemetry is not None:
+            try:
+                self._telemetry.flush(timeout=5.0)
+            except Exception as exc:  # noqa: BLE001 - teardown must never fail an action
+                self.save_progress("Telemetry flush failed ({}) - action unaffected.".format(exc))
         return phantom.APP_SUCCESS
 
     # ------------------------------------------------------------------ #

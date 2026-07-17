@@ -207,11 +207,10 @@ It powers the *Cost per Investigation* KPI.
 missing config, or a broken HEC degrades silently to "no telemetry"; the action runs
 either way.
 
-> ⚠️ **Known limitation** — `ai-soc-telemetry` 0.1.0 has no `flush()`. A SOAR action
-> process exits right after `finalize()`, which can kill the library's background
-> worker before queued events reach HEC, so events may be dropped. Tracked upstream in
-> [ai-soc-telemetry#1](https://github.com/abuis78/ai-soc-telemetry/issues/1); once a
-> `flush(timeout)` ships, `finalize()` will call it.
+**Delivery:** a SOAR action process exits right after `finalize()`, which would kill the
+library's background worker before queued events reach HEC. The connector therefore
+calls `flush(timeout=5.0)` in `finalize()` (requires `ai-soc-telemetry` ≥ 0.1.1), so
+events are sent before the process goes away.
 
 > ℹ️ Cost rates currently exist for Anthropic direct models only. Other providers
 > (OpenAI, Gemini, Bedrock model IDs, local models) emit correctly but show no cost
@@ -459,6 +458,13 @@ phenv python3 ask_ai_connector.py /tmp/test_ask_ai.json
 ---
 
 ## 14. Changelog
+
+### v1.1.1 — reliable telemetry delivery
+- Bump the vendored library to `ai_soc_telemetry-0.1.1` (adds `flush()`) and call
+  `flush(timeout=5.0)` in `finalize()`. Without it, the short-lived SOAR action
+  process could exit before queued events reached HEC and events were silently lost
+  ([ai-soc-telemetry#1](https://github.com/abuis78/ai-soc-telemetry/issues/1)).
+- Teardown stays fail-safe: a failing flush never fails the action.
 
 ### v1.1.0 — ai-soc-telemetry integration
 - Emit one `llm_call` event per successful `ask ai` call (tokens, latency, model,
