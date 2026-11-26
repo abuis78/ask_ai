@@ -2,3 +2,4 @@
 __pycache__/
 releases/
 .DS_Store
+.venv-test/

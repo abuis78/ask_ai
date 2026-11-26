@@ -6,13 +6,13 @@
   "package_name": "phantom_ask_ai",
   "type": "information",
   "license": "Copyright 2026 Andreas Buis",
-  "app_version": "1.0.3",
-  "utctime_updated": "2026-06-09T15:00:00.000000Z",
+  "app_version": "1.1.2",
+  "utctime_updated": "2026-11-26T08:00:00.000000Z",
   "product_vendor": "Multiple",
   "product_name": "Ask AI",
   "product_version_regex": ".*",
   "min_phantom_version": "6.0.0",
-  "python_version": "3",
+  "python_version": "3.13",
   "main_module": "ask_ai_connector.py",
   "logo": "ask_ai.svg",
   "logo_dark": "ask_ai_dark.svg",
@@ -24,6 +24,12 @@
   "pip3_dependencies": {
     "pypi": [
       {"module": "boto3", "version": "boto3>=1.34,<2"}
+    ],
+    "wheel": [
+      {
+        "module": "ai_soc_telemetry",
+        "input_file": "wheels/py3/ai_soc_telemetry-0.1.1-py3-none-any.whl"
+      }
     ]
   },
   "configuration": {
@@ -169,6 +175,46 @@
       "default": "http://localhost:11434",
       "required": false,
       "order": 21
+    },
+    "telemetry_enabled": {
+      "description": "Emit an ai-soc-telemetry 'llm_call' event to Splunk HEC after each 'ask ai' call. Off by default; the app behaves exactly as before when disabled.",
+      "data_type": "boolean",
+      "default": false,
+      "required": false,
+      "order": 22
+    },
+    "telemetry_hec_url": {
+      "description": "Splunk HEC event endpoint for telemetry, e.g. https://splunk.example.com:8088/services/collector/event",
+      "data_type": "string",
+      "required": false,
+      "order": 23
+    },
+    "telemetry_hec_token": {
+      "description": "Splunk HEC token scoped to the telemetry index.",
+      "data_type": "password",
+      "required": false,
+      "order": 24
+    },
+    "telemetry_index": {
+      "description": "Splunk index that receives the telemetry events.",
+      "data_type": "string",
+      "default": "ai_soc_audit",
+      "required": false,
+      "order": 25
+    },
+    "telemetry_verify_tls": {
+      "description": "Verify the TLS certificate of the HEC endpoint. Disable only for a lab HEC with a self-signed certificate.",
+      "data_type": "boolean",
+      "default": true,
+      "required": false,
+      "order": 26
+    },
+    "telemetry_agent_id": {
+      "description": "agent_id reported in telemetry events.",
+      "data_type": "string",
+      "default": "ask-ai",
+      "required": false,
+      "order": 27
     }
   },
   "actions": [

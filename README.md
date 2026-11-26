@@ -182,6 +182,40 @@ actually use are required; everything else can stay at its default.
 | `lmstudio_api_key` | password | – | lmstudio (usually not needed) |
 | `ollama_base_url` | string | `http://localhost:11434` | ollama (native `/api` endpoints) |
 
+### Telemetry (optional, off by default)
+
+When enabled, the app emits one **`llm_call`** event to Splunk HEC after every
+successful `ask ai` call, using the vendored [`ai-soc-telemetry`](https://github.com/abuis78/ai-soc-telemetry)
+library (bundled as a wheel under `wheels/py3/`, declared in `pip3_dependencies`).
+It powers the *Cost per Investigation* KPI.
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `telemetry_enabled` | boolean | `false` | Master switch. Off = the app behaves exactly as before. |
+| `telemetry_hec_url` | string | – | HEC event endpoint, e.g. `https://splunk.example.com:8088/services/collector/event` |
+| `telemetry_hec_token` | password | – | HEC token scoped to the telemetry index |
+| `telemetry_index` | string | `ai_soc_audit` | Target index |
+| `telemetry_verify_tls` | boolean | `true` | Disable only for a lab HEC with a self-signed certificate |
+| `telemetry_agent_id` | string | `ask-ai` | `agent_id` reported in the event |
+
+**What is sent** (IDs/categories/numbers only — **never** prompt or response text):
+`case_id` (SOAR container ID), `model` (the real model ID, never rewritten),
+`tokens_in`/`tokens_out` (0 if the provider reports none), `latency_ms`,
+`actor.agent_id`/`agent_role`.
+
+**Fail-open:** telemetry never blocks or breaks an LLM call. A missing library,
+missing config, or a broken HEC degrades silently to "no telemetry"; the action runs
+either way.
+
+**Delivery:** a SOAR action process exits right after `finalize()`, which would kill the
+library's background worker before queued events reach HEC. The connector therefore
+calls `flush(timeout=5.0)` in `finalize()` (requires `ai-soc-telemetry` ≥ 0.1.1), so
+events are sent before the process goes away.
+
+> ℹ️ Cost rates currently exist for Anthropic direct models only. Other providers
+> (OpenAI, Gemini, Bedrock model IDs, local models) emit correctly but show no cost
+> until rates are added — see [ai-soc-telemetry#2](https://github.com/abuis78/ai-soc-telemetry/issues/2).
+
 > ### ⚠️ Networking note for local providers (LM Studio / Ollama / Custom)
 > The action runs **on the SOAR host**, so `localhost` / `127.0.0.1` in a base URL
 > points at the **SOAR server itself** — not at your workstation. If LM Studio or
@@ -424,6 +458,30 @@ phenv python3 ask_ai_connector.py /tmp/test_ask_ai.json
 ---
 
 ## 14. Changelog
+
+### v1.1.2 — SOAR 8.7 compatibility
+- Declare `"python_version": "3.13"`. SOAR 8.7 rejected the app with
+  "Failing command because connector's python versions are unsupported", because
+  `"3"` resolves to Python 3.9.
+
+### v1.1.1 — reliable telemetry delivery
+- Bump the vendored library to `ai_soc_telemetry-0.1.1` (adds `flush()`) and call
+  `flush(timeout=5.0)` in `finalize()`. Without it, the short-lived SOAR action
+  process could exit before queued events reached HEC and events were silently lost
+  ([ai-soc-telemetry#1](https://github.com/abuis78/ai-soc-telemetry/issues/1)).
+- Teardown stays fail-safe: a failing flush never fails the action.
+
+### v1.1.0 — ai-soc-telemetry integration
+- Emit one `llm_call` event per successful `ask ai` call (tokens, latency, model,
+  `case_id`) to Splunk HEC — powers the *Cost per Investigation* KPI.
+- Vendored `ai_soc_telemetry-0.1.0-py3-none-any.whl` under `wheels/py3/` and declared
+  it in `pip3_dependencies.wheel` (SOAR apps vendor wheels; no `pip install`).
+- New asset fields: `telemetry_enabled` (default **off**), `telemetry_hec_url`,
+  `telemetry_hec_token` (password), `telemetry_index`, `telemetry_verify_tls`,
+  `telemetry_agent_id`. Secrets live in the encrypted asset config, not in a `.env`.
+- Additive and fail-open: the LLM path is never blocked or broken by telemetry.
+- Added `tests/` (10 tests) with phantom stubs so the connector is testable off-box.
+- Known limitation: no `flush()` upstream yet — see the Telemetry note in §5.
 
 ### v1.0.3 — security hardening
 - **F1** (#1): URL-encode `model_name` before interpolating it into the Gemini request
