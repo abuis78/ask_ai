@@ -459,6 +459,11 @@ phenv python3 ask_ai_connector.py /tmp/test_ask_ai.json
 
 ## 14. Changelog
 
+### v1.1.2 — SOAR 8.7 compatibility
+- Declare `"python_version": "3.13"`. SOAR 8.7 rejected the app with
+  "Failing command because connector's python versions are unsupported", because
+  `"3"` resolves to Python 3.9.
+
 ### v1.1.1 — reliable telemetry delivery
 - Bump the vendored library to `ai_soc_telemetry-0.1.1` (adds `flush()`) and call
   `flush(timeout=5.0)` in `finalize()`. Without it, the short-lived SOAR action
